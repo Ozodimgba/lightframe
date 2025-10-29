@@ -1,0 +1,5 @@
+package component:run;
+
+world run {
+    export run: func(args: string) -> string;
+}

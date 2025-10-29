@@ -1,9 +1,5 @@
 use clap::Parser;
-use lightframe::{
-    routes::create_router,
-    state::AppState,
-    runtime::runtime::Runtime,
-};
+use lightframe::{AppState, Runtime, StreamingRuntime, create_router};
 use std::net::SocketAddr;
 use tokio::net::TcpListener;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
@@ -55,8 +51,12 @@ async fn main() -> anyhow::Result<()> {
         args.func_cap
     );
 
+    // Create streaming runtime
+    let (streaming_runtime, _output_rx) = StreamingRuntime::new(runtime);
+    tracing::info!("Streaming runtime initialized");
+
     // Create application state
-    let state = AppState::new(runtime);
+    let state = AppState::new_from_streaming(streaming_runtime);
 
     // Create router with all routes
     let app = create_router(state);
@@ -65,7 +65,7 @@ async fn main() -> anyhow::Result<()> {
     let addr = SocketAddr::new(args.ip_address.parse()?, args.port);
     let listener = TcpListener::bind(&addr).await?;
 
-    tracing::info!("  Limes server listening on http://{}", addr);
+    tracing::info!("  Lightframe server listening on http://{}", addr);
     tracing::info!("  API documentation:");
     tracing::info!("  GET  /health                       - Health check");
     tracing::info!("  GET  /status                       - Runtime status");
@@ -75,6 +75,10 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("  POST /functions/:id/execute        - Execute function");
     tracing::info!("  POST /functions/:id/stop           - Stop function");
     tracing::info!("  DELETE /functions/:id              - Remove function");
+    tracing::info!("  POST /functions/:id/subscribe      - Subscribe to events");
+    tracing::info!("  POST /functions/:id/unsubscribe    - Unsubscribe from events");
+    tracing::info!("  GET  /sources                      - List event sources");
+    tracing::info!("  POST /sources/mock                 - Add mock source");
 
     // Start the server
     axum::serve(listener, app).await?;

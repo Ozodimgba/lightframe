@@ -1,6 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-
 #[derive(Debug, Deserialize)]
 pub struct RegisterModuleRequest {
     /// Base64-encoded WASM bytecode
@@ -18,7 +17,6 @@ pub struct RegisterModuleResponse {
 pub struct RemoveModuleResponse {
     pub message: String,
 }
-
 
 #[derive(Debug, Deserialize)]
 pub struct InitFunctionRequest {
@@ -70,10 +68,62 @@ pub struct RuntimeStatusResponse {
     pub total_memory: usize,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct SubscribeFunctionRequest {
+    pub accounts: Vec<String>,
+    pub programs: Vec<String>,
+    pub custom_events: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SubscribeFunctionResponse {
+    pub function_id: String,
+    pub subscriptions: SubscriptionInfo,
+    pub message: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SubscriptionInfo {
+    pub accounts: Vec<String>,
+    pub programs: Vec<String>,
+    pub custom_events: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct UnsubscribeFunctionResponse {
+    pub function_id: String,
+    pub message: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ListSourcesResponse {
+    pub sources: Vec<SourceInfo>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SourceInfo {
+    pub id: String,
+    pub source_type: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AddMockSourceRequest {
+    pub id: String,
+    pub interval_ms: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AddSourceResponse {
+    pub source_id: String,
+    pub source_type: String,
+    pub message: String,
+}
+
 mod base64_serde {
-    use base64::{engine::general_purpose::STANDARD, Engine};
+    use base64::{Engine, engine::general_purpose::STANDARD};
     use serde::{Deserialize, Deserializer, Serializer};
 
+    #[allow(dead_code)]
     pub fn serialize<S>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,

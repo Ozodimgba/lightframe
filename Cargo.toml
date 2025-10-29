@@ -18,3 +18,8 @@ wasmtime = "30.0.2"
 wasmtime-wasi = "30.0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 anyhow = "1.0.100"
+async-trait = "0.1.89"
+borsh = { version = "1.5", features = ["derive"] }
+hex = "0.4.3"
+bs58 = "0.5.1"
+

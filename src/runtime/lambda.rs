@@ -1,15 +1,20 @@
-use std::{
-    collections::HashMap, net::{Ipv4Addr, SocketAddr}, pin::Pin, sync::{atomic::{AtomicBool, Ordering}, Arc}
-};
 use super::error::LambdaError;
-use wasmtime::{
-    component::{Component, Instance, Linker, TypedFunc}, 
-    Engine,
-    Store, 
-    StoreLimits, 
-    StoreLimitsBuilder
+use std::{
+    collections::HashMap,
+    net::{Ipv4Addr, SocketAddr},
+    pin::Pin,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
-use wasmtime_wasi::{DirPerms, FilePerms, IoView, ResourceTable, SocketAddrUse, WasiCtx, WasiCtxBuilder, WasiView};
+use wasmtime::{
+    Engine, Store, StoreLimits, StoreLimitsBuilder,
+    component::{Component, Instance, Linker, TypedFunc},
+};
+use wasmtime_wasi::{
+    DirPerms, FilePerms, IoView, ResourceTable, SocketAddrUse, WasiCtx, WasiCtxBuilder, WasiView,
+};
 
 pub struct Lambda {
     pub component: Component,
@@ -72,30 +77,30 @@ impl Lambda {
         memory_size: usize,
         tap_ip: Option<Ipv4Addr>,
         wasi_flags: WasiFlags,
-        env_vars: HashMap<String, String>
+        env_vars: HashMap<String, String>,
     ) -> Result<Self, LambdaError> {
-
         if memory_size < MEGABYTE * 2 {
             return Err(LambdaError::NotEnoughtMemory);
         }
 
         let stop = Arc::new(AtomicBool::new(false));
 
-        Ok(Self { 
-            component, 
-            memory_size, 
-            tap_ip, 
-            stop, 
-            wasi_flags, 
-            env_vars
-         })
+        Ok(Self {
+            component,
+            memory_size,
+            tap_ip,
+            stop,
+            wasi_flags,
+            env_vars,
+        })
     }
 
     pub async fn run(&self, args: &str) -> Result<String, Box<dyn std::error::Error>> {
         let engine = self.component.engine();
         let mut linker = Linker::new(engine);
 
-        wasmtime_wasi::add_to_linker_async(&mut linker).map_err(|e| LambdaError::WasiAsyncLinkerError(e.to_string()))?;
+        wasmtime_wasi::add_to_linker_async(&mut linker)
+            .map_err(|e| LambdaError::WasiAsyncLinkerError(e.to_string()))?;
 
         // build fresh wasiCtx from Lambda config
         let wasi_ctx = self.build_wasi_ctx();
@@ -103,12 +108,13 @@ impl Lambda {
         let mut store = self.build_store(engine, wasi_ctx);
 
         // execute using Store<LambdaState>
-        let instance = linker.instantiate_async(&mut store, &self.component).await?;
+        let instance = linker
+            .instantiate_async(&mut store, &self.component)
+            .await?;
         let func = self.get_func_run(&instance, &mut store)?;
         let result = func.call_async(&mut store, (args,)).await?;
 
         Ok(result.0)
-
     }
 
     fn build_wasi_ctx(&self) -> WasiCtx {
@@ -117,6 +123,14 @@ impl Lambda {
             let ip_checker = self.gen_check_ip_closure();
             wasictx.socket_addr_check(ip_checker);
         }
+
+        // Mount test-data directory for account database access
+        if std::path::Path::new("./test-data").exists() {
+            wasictx
+                .preopened_dir("./test-data", "/data", DirPerms::READ, FilePerms::READ)
+                .ok(); // Ignore errors if mounting fails
+        }
+
         if let Some(map) = &self.wasi_flags.file_mapper {
             for (host, guest) in map.iter() {
                 let guest_path = guest.0.clone();
@@ -139,19 +153,25 @@ impl Lambda {
         instance: &Instance,
         store: &mut Store<LambdaState>,
     ) -> Result<TypedFunc<(&str,), (String,)>, LambdaError> {
+        // Try the new export format first (just "run")
+        if let Some(func_idx) = instance.get_export(&mut *store, None, "run") {
+            return instance
+                .get_typed_func::<(&str,), (String,)>(&mut *store, func_idx)
+                .map_err(|e| LambdaError::FunctionRetrievError(e.to_string()));
+        }
+
+        // Fallback to old format (component:run/run)
         let interface_idx = instance
             .get_export(&mut *store, None, "component:run/run")
-            .ok_or(LambdaError::FunctionInterfaceError)
-            .map_err(|e| e)?;
+            .ok_or(LambdaError::FunctionInterfaceError)?;
 
         let func_idx = instance
             .get_export(&mut *store, Some(&interface_idx), "run")
-            .ok_or(LambdaError::FunctionInterfaceRetrievError)
-            .map_err(|e| e)?;
+            .ok_or(LambdaError::FunctionInterfaceRetrievError)?;
 
-        Ok(instance
+        instance
             .get_typed_func::<(&str,), (String,)>(&mut *store, func_idx)
-            .map_err(|e| LambdaError::FunctionRetrievError(e.to_string()))?)
+            .map_err(|e| LambdaError::FunctionRetrievError(e.to_string()))
     }
 
     fn build_store(&self, engine: &Engine, wasi: WasiCtx) -> Store<LambdaState> {
@@ -159,13 +179,13 @@ impl Lambda {
         let store_limits = StoreLimitsBuilder::new()
             .memory_size(self.memory_size)
             .build();
-        
+
         let state = LambdaState {
             wasi_ctx: wasi,
             resource_table: resource,
             limiter: store_limits,
         };
-        
+
         // Wrap it in a Store
         let mut store = Store::new(engine, state);
         store.limiter(|data| &mut data.limiter);
@@ -185,7 +205,9 @@ impl Lambda {
             Box::pin(async move {
                 match socket_check {
                     SocketAddrUse::TcpBind | SocketAddrUse::UdpBind => match socket {
-                        SocketAddr::V4(socket_v4) => local_tap_ip.map_or(false, |ip| socket_v4.ip().eq(&ip)),
+                        SocketAddr::V4(socket_v4) => {
+                            local_tap_ip.map_or(false, |ip| socket_v4.ip().eq(&ip))
+                        }
                         SocketAddr::V6(_) => false,
                     },
                     _ => true,
@@ -204,4 +226,3 @@ impl Lambda {
         Ok(())
     }
 }
-

@@ -1,10 +1,10 @@
+use crate::runtime::error::RuntimeError;
 use axum::{
+    Json,
     http::StatusCode,
     response::{IntoResponse, Response},
-    Json,
 };
 use serde_json::json;
-use crate::runtime::error::RuntimeError;
 
 /// API-specific error type
 #[derive(Debug)]

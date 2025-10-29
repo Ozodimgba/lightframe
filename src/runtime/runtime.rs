@@ -5,12 +5,12 @@ use dashmap::DashMap;
 use nanoid::nanoid;
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use wasmtime::component::Component;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use wasmtime::Config;
 use wasmtime::Engine;
 use wasmtime::OptLevel;
+use wasmtime::component::Component;
 
 pub struct RuntimeBuilder {
     vcpus: Option<usize>,
@@ -82,8 +82,8 @@ pub struct ModuleHandler {
     component: Arc<Component>,
 }
 
-type ModuleID = String;
-type FunctionID = String;
+pub type ModuleID = String;
+pub type FunctionID = String;
 
 pub struct Runtime {
     vcpus: usize,
@@ -113,7 +113,7 @@ impl Runtime {
 
     pub async fn register_module(&self, bytes: Vec<u8>) -> Result<ModuleID, RuntimeError> {
         let engine = self.get_engine();
-        
+
         let module_id = nanoid!(20, &nanoid::alphabet::SAFE);
 
         // Component compilation is expensive - consider AOT for frequently used modules
@@ -121,15 +121,12 @@ impl Runtime {
             Component::from_binary(&engine, &bytes)
                 .map_err(|_| RuntimeError::ComponentBuildError)?,
         );
-        
-        self.modules.insert(
-            module_id.clone(),
-            Arc::new(ModuleHandler { component }),
-        );
+
+        self.modules
+            .insert(module_id.clone(), Arc::new(ModuleHandler { component }));
 
         Ok(module_id)
     }
-
 
     pub async fn remove_module(&self, id: ModuleID) -> Result<(), RuntimeError> {
         // Use Option combinator instead of manual checks
@@ -159,47 +156,50 @@ impl Runtime {
 
         // PERF: Consider pooling Lambda instances instead of creating new ones
         let func_mem_size = self.memory / self.max_functions;
-        
+
         // Atomic fetch_add for lock-free increment
-        let new_count = self.currently_allocated_functions.fetch_add(1, Ordering::SeqCst) + 1;
-        
+        let new_count = self
+            .currently_allocated_functions
+            .fetch_add(1, Ordering::SeqCst)
+            + 1;
+
         // Double-check after increment (TOCTOU mitigation)
         if new_count > self.max_functions {
-            self.currently_allocated_functions.fetch_sub(1, Ordering::SeqCst);
+            self.currently_allocated_functions
+                .fetch_sub(1, Ordering::SeqCst);
             return Err(RuntimeError::MaxFunctionDeplaymentReached);
         }
 
         let wasi_flags = lambda::WasiFlags::default();
         let env_vars = HashMap::new(); // Could be passed as parameter if needed
-        
+
         // Match Lambda::new signature
         // - Dereference Arc<Component> to get Component
         // - Wrap tap_ip in Some() for Option<Ipv4Addr>
         // - Add env_vars HashMap
         // - No .await - it's not async
         let lambda = Lambda::new(
-            (*component).clone(),  // Dereference Arc and clone Component
+            (*component).clone(), // Dereference Arc and clone Component
             func_mem_size,
-            Some(tap_ip),  // Wrap in Some for Option<Ipv4Addr>
+            Some(tap_ip), // Wrap in Some for Option<Ipv4Addr>
             wasi_flags,
-            env_vars,             // Empty HashMap for now
+            env_vars, // Empty HashMap for now
         )
         .map_err(|e| RuntimeError::FunctionInitError(e.to_string()))?;
 
         let func_id = nanoid!(10, &nanoid::alphabet::SAFE);
-        
+
         // PERF: nanoid collision is statistically impossible with 10 chars
         // Consider removing this check if performance critical
         if self.functions.contains_key(&func_id) {
-            self.currently_allocated_functions.fetch_sub(1, Ordering::SeqCst);
+            self.currently_allocated_functions
+                .fetch_sub(1, Ordering::SeqCst);
             return Err(RuntimeError::FunctionAlreadyInitialized);
         }
 
         // No RwLock wrapper - just Arc<FunctionHandler>
-        self.functions.insert(
-            func_id.clone(),
-            Arc::new(FunctionHandler { lambda }),
-        );
+        self.functions
+            .insert(func_id.clone(), Arc::new(FunctionHandler { lambda }));
 
         Ok(func_id)
     }
@@ -207,7 +207,8 @@ impl Runtime {
     pub async fn remove_function(&self, func_id: FunctionID) -> bool {
         // Decrement counter when removing function
         if let Some(_) = self.functions.remove(&func_id) {
-            self.currently_allocated_functions.fetch_sub(1, Ordering::SeqCst);
+            self.currently_allocated_functions
+                .fetch_sub(1, Ordering::SeqCst);
             true
         } else {
             false

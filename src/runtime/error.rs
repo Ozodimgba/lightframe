@@ -30,7 +30,6 @@ pub enum LambdaError {
     NotEnoughtMemory,
 }
 
-
 #[derive(Error, Debug, PartialEq)]
 pub enum RuntimeError {
     #[error("RuntimeError: Could not initialize the engine")]
